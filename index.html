@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ckb" dir="rtl"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><title>سیستەمی نمرە</title>
+<style>
+body{font-family:Tahoma,Arial,sans-serif;margin:0;padding:16px;background:#f5f6fa;color:#111}
+h1{font-size:20px;margin:0 0 12px}
+nav,.bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
+button,select,textarea,input{font:inherit}
+button{padding:7px 12px;border:1px solid #9aa7bd;background:#fff;border-radius:6px;cursor:pointer}
+button.on{background:#1f3a68;color:#fff}
+.wrap{overflow:auto;max-height:75vh;background:#fff}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border:1px solid #333;padding:4px 6px;text-align:center;white-space:nowrap}
+thead{position:sticky;top:0}th{background:#d9e1f2}
+td.n{text-align:right;font-weight:bold}
+td input{border:0;background:#fff9db;text-align:center;padding:4px;width:100%;box-sizing:border-box}
+input.num{width:64px}input.nm{text-align:right;min-width:240px}input.cd{min-width:150px}
+.f{background:#f8c9d0!important;color:#9c0006}.w{background:#f4b183!important}
+textarea{width:100%;height:90px;box-sizing:border-box}
+#warn{color:#9c0006}
+@media print{@page{size:A4 landscape;margin:8mm}body{background:#fff;padding:0}nav,.bar,.hint,h1,#top{display:none}.wrap{max-height:none;overflow:visible}thead{position:static}table{font-size:11px}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}td input{background:none}}
+h2{font-size:16px;text-align:center}
+.box{max-width:420px;margin:24px auto;background:#fff;padding:20px;border-radius:10px;border:1px solid #ccd}.box input{width:100%;box-sizing:border-box;margin:4px 0 10px;padding:8px}td input:disabled{background:#eee;color:#555}#top{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
+</style></head><body>
+<h1>سیستەمی نمرەی خوێندکاران</h1>
+<div id="top"></div><nav id="nav"></nav><div id="warn"></div><div id="view"></div>
+<script>
+// 👇 لینکی Web App ـی گووگڵ لێرە دابنێ (بە /exec کۆتایی دێت)
+const API_URL="https://script.google.com/macros/s/AKfycbyvZfON0TZnR_UHmIhW0oVOViEQTM2j7dtBFWOWa7HIwmhlJCHioyhp-FXhY2Fyh-fw3w/exec";
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const num=s=>{s=String(s).trim().replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c));if(s==="")return"";const v=Number(s);return Number.isInteger(v)&&v>=0&&v<=100?v:null};
+const has=v=>v!==undefined&&v!=="";
+const level=v=>!has(v)?"":v<50?"کەوتوو":v<60?"پەسەند":v<70?"ناوەند":v<80?"باش":v<90?"زۆر باش":"تازیار";
+function words(v){if(!has(v))return"";const u="سفر یەک دوو سێ چوار پێنج شەش حەوت هەشت نۆ دە یازدە دوازدە سێزدە چواردە پازدە شازدە حەڤدە هەژدە نۆزدە".split(" "),t=["","","بیست","سی","چل","پەنجا","شەست","حەفتا","هەشتا","نەوەد"];return"تەنها "+(v<20?u[v]:v==100?"سەد":t[v/10|0]+(v%10?" و "+u[v%10]:""))}
+const lv=v=>`<td class="${has(v)&&v<50?"f":""}">${level(v)}</td>`;
+const table=(h,b)=>`<div class="wrap"><table><thead>${h}</thead><tbody>${b}</tbody></table></div>`;
+const printBtn=`<button onclick="print()">چاپ / PDF</button>`;
+let role=null,DB,me=null,token=null,di=0,gi=0,sub=0,tab=0,queue=Promise.resolve(),pending=0,gen=0;
+const uid=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>b.toString(16).padStart(2,"0")).join("");
+async function api(body){let r;try{r=await (await fetch(API_URL,{method:"POST",body:JSON.stringify(body)})).json()}catch(e){throw Error("پەیوەندی نەکرا. ئینتەرنێت و لینکی API بپشکنە")}if(!r.ok)throw Error(r.error);return r}
+function status(){$("#warn").textContent=pending?"پاشەکەوت دەکرێت…":""}
+// هەر گۆڕانکارییەک بە ڕیز دەنێردرێت بۆ گووگڵ شیت
+function send(...ops){pending++;status();const g=gen;queue=queue.then(async()=>{if(g!==gen){pending--;return status()}
+ try{await api({action:"save",token,ops});pending--;status()}
+ catch(e){pending--;gen++;alert("پاشەکەوت نەکرا: "+(e.message=="SESSION"?"دووبارە بچۆ ژوورەوە":e.message));if(e.message=="SESSION")logout();else await refresh()}});return queue}
+function apply(x){role=x.role;me=x.me;DB={depts:x.depts};di=Math.min(di,Math.max(0,DB.depts.length-1))}
+async function refresh(){await queue;try{apply((await api({action:"data",token})).data);render()}catch(e){if(e.message=="SESSION")logout();else alert(e.message)}}
+function remember(t){token=t;try{t?sessionStorage.setItem("gt",t):sessionStorage.removeItem("gt")}catch(e){}}
+const dept=()=>role=="admin"?DB.depts[di]:DB.depts.find(d=>d.id===me), stage=()=>dept()?.stages[gi];
+
+/* ---- چوونەژوورەوە ---- */
+function logout(){remember(null);role=DB=me=null;pending=0;di=gi=sub=tab=0;login()}
+async function login(){$("#top").innerHTML=$("#nav").innerHTML=$("#warn").textContent="";$("#view").innerHTML="<div class='box'>چاوەڕێ بکە…</div>";
+ let list=[];try{list=(await api({action:"list"})).depts}catch(e){$("#view").innerHTML=`<div class="box">${esc(e.message)} <button onclick="login()">دووبارە</button></div>`;return}
+ $("#view").innerHTML=`<form class="box" onsubmit="doLogin(event)"><h2>چوونەژوورەوە</h2><select id="who" style="width:100%;margin-bottom:10px;padding:8px"><option value="admin">ئەدمینی سەرەکی</option>${list.map(d=>`<option value="${esc(d.id)}">بەشی ${esc(d.name)}</option>`).join("")}</select><input type="password" id="p1" placeholder="پاسۆرد" required><button id="go">چوونەژوورەوە</button></form>`}
+async function doLogin(ev){ev.preventDefault();$("#go").disabled=true;
+ try{remember((await api({action:"login",who:$("#who").value,pw:$("#p1").value})).token);apply((await api({action:"data",token})).data);render()}
+ catch(e){alert(e.message);$("#go").disabled=false}}
+
+/* ---- ئەدمین: بەش و قۆناغ ---- */
+function ask(t,v=""){const n=prompt(t,v);return n&&n.trim()}
+function addDept(){const n=ask("ناوی بەشی نوێ:");if(!n)return;const id=uid();DB.depts.push({id,name:n,perm:{a:false,r1:true,r2:true},stages:[]});di=DB.depts.length-1;gi=sub=0;send({op:"addDept",id,name:n});render()}
+function addStage(){const n=ask("ناوی قۆناغ:",`قۆناغی ${dept().stages.length+1}`);if(!n)return;const id=uid();dept().stages.push({id,name:n,subs:[],st:[]});gi=dept().stages.length-1;sub=0;send({op:"addStage",id,dept:dept().id,name:n});render()}
+function ren(o,t,op){const n=ask(t,o.name);if(n){o.name=n;send({op,id:o.id,name:n});render()}}
+function delDept(){if(confirm(`بەشی «${dept().name}» و هەموو نمرەکانی بسڕدرێنەوە؟`)){send({op:"delDept",id:dept().id});DB.depts.splice(di,1);di=gi=sub=0;render()}}
+function delStage(){if(confirm(`«${stage().name}» و هەموو نمرەکانی بسڕدرێتەوە؟`)){send({op:"delStage",id:stage().id});dept().stages.splice(gi,1);gi=sub=0;render()}}
+function addSub(){const n=ask("ناوی وانە:");if(!n)return;const id=uid();stage().subs.push({id,name:n});sub=stage().subs.length-1;send({op:"addSub",id,stage:stage().id,name:n});render()}
+function delSub(){const u=stage().subs[sub];if(u&&confirm(`وانەی «${u.name}» و نمرەکانی بسڕدرێتەوە؟`)){send({op:"delSub",id:u.id});stage().subs.splice(sub,1);sub=0;render()}}
+function addList(list){list=list.map(x=>({id:uid(),c:x.c,n:x.n}));stage().st.push(...list.map(x=>({...x,m:{}})));send({op:"addStudents",stage:stage().id,list});render()}
+function addStudent(){addList([{c:"",n:""}])}
+function addBulk(){const l=$("#bulk").value.split(/\r?\n/).filter(x=>x.trim()).map(l=>{const p=l.split("\t").map(x=>x.trim()).filter(Boolean);const c=p.find(x=>/^GPU\d+/i.test(x))||"";return{c,n:p.filter(x=>x!==c&&!/^\d+$/.test(x)).join(" ")}});if(l.length)addList(l)}
+function editSt(i,f,v){const s=stage().st[i];s[f]=v;send({op:"editStudent",id:s.id,f,v})}
+function del(i){if(confirm("ئەم خوێندکارە و نمرەکانی بسڕدرێنەوە؟")){send({op:"delStudents",ids:[stage().st[i].id]});stage().st.splice(i,1);render()}}
+function clearAll(){if(confirm("هەموو خوێندکارەکانی ئەم قۆناغە بسڕدرێنەوە؟")){send({op:"delStudents",ids:stage().st.map(s=>s.id)});stage().st=[];render()}}
+async function setPw(i){const d=DB.depts[i],n=prompt(`پاسۆردی نوێ بۆ بەشی ${d.name} (لانیکەم ٨ پیت):`);if(n===null)return;if(n.length<8){alert("لانیکەم ٨ پیت");return}d.hasPw=true;send({op:"deptPw",id:d.id,pw:n});render()}
+function setPerm(i,f,v){DB.depts[i].perm[f]=v;send({op:"perm",id:DB.depts[i].id,f,v})}
+async function changeAdmin(){const a=$("#n1").value;if(a.length<8||a!==$("#n2").value){alert("لانیکەم ٨ پیت و هەردوو خانە وەک یەک");return}await send({op:"adminPw",pw:a});alert("دووبارە بچۆ ژوورەوە");logout()}
+
+/* ---- پیشاندان ---- */
+const mark=(s,k)=>s.m[stage().subs[k]?.id]||{};
+function render(){
+ const adm=role=="admin",d=dept();if(d&&gi>=d.stages.length)gi=0;const g=stage();if(g&&sub>=g.subs.length)sub=0;
+ const opts=(l,i)=>l.map((x,k)=>`<option value="${k}" ${k==i?"selected":""}>${esc(x.name)}</option>`).join("");
+ $("#top").innerHTML=(adm?`<b>ئەدمین</b> بەش: <select onchange="di=+this.value;gi=sub=0;render()">${opts(DB.depts,di)}</select>`:`<b>بەشی ${esc(d.name)}</b>`)+(d?` قۆناغ: <select onchange="gi=+this.value;sub=0;render()">${opts(d.stages,gi)}</select>`:"")+
+  `<button onclick="refresh()">نوێکردنەوە</button><button onclick="queue.then(logout)">چوونەدەرەوە</button>`;
+ const tabs=adm?["خوێندکاران","داخلکردنی نمرە","هەموو وانەکان","ئاستی خولی ١","ئاستی خولی ٢","بەڕێوەبردن"]:["داخلکردنی نمرە"];
+ $("#nav").innerHTML=tabs.map((t,i)=>`<button class="${i==tab?"on":""}" onclick="tab=${i};render()">${t}</button>`).join("");
+ const view=adm?tab:1,title=d&&g?`${esc(d.name)} - ${esc(g.name)}`:"";let h="";
+ if(view==5){h=`<div class="bar"><button onclick="addDept()">+ بەش</button></div>`
+  +table("<tr><th>بەش</th><th>پاسۆرد</th><th>دەسەڵات: تێکڕا</th><th>خولی ١</th><th>خولی ٢</th></tr>",DB.depts.map((x,i)=>`<tr><td>${esc(x.name)}</td><td>${x.hasPw?"دانراوە ":"دانەنراوە "}<button onclick="setPw(${i})">${x.hasPw?"گۆڕین":"دانان"}</button></td>${["a","r1","r2"].map(f=>`<td><input type="checkbox" ${x.perm[f]?"checked":""} onchange="setPerm(${i},'${f}',this.checked)"></td>`).join("")}</tr>`).join(""))
+  +`<div class="box"><b>گۆڕینی پاسۆردی ئەدمین</b><input type="password" id="n1" placeholder="پاسۆردی نوێ"><input type="password" id="n2" placeholder="دووبارە"><button onclick="changeAdmin()">گۆڕین</button></div>`
+  +(d?`<div class="bar">بەشی هەڵبژێردراو: <button onclick="ren(dept(),'ناوی بەش:','renDept')">گۆڕینی ناوی بەش</button><button onclick="delDept()">سڕینەوەی بەش</button><button onclick="addStage()">+ قۆناغ</button>${g?`<button onclick="ren(stage(),'ناوی قۆناغ:','renStage')">گۆڕینی ناوی قۆناغ</button><button onclick="delStage()">سڕینەوەی قۆناغ</button>`:""}</div>`:"")}
+ else if(!g){h="<p>سەرەتا لە «بەڕێوەبردن» بەش و قۆناغ زیاد بکە.</p>"}
+ else if(view==0){h=`<div class="hint">کۆد و ناو لە ئێکسڵەوە کۆپی بکە:<textarea id="bulk"></textarea></div><div class="bar"><button onclick="addBulk()">زیادکردنی لیست</button><button onclick="addStudent()">+ خوێندکار</button><button onclick="clearAll()">سڕینەوەی هەموو</button>${printBtn}</div><h2>${title}</h2>`
+  +table("<tr><th>ژ</th><th>کۆد</th><th>ناوی خوێندکار</th><th class='hint'></th></tr>",g.st.map((s,i)=>`<tr><td>${i+1}</td><td><input class="cd" value="${esc(s.c)}" onchange="editSt(${i},'c',this.value)"></td><td><input class="nm" value="${esc(s.n)}" onchange="editSt(${i},'n',this.value)"></td><td class="hint"><button onclick="del(${i})">سڕینەوە</button></td></tr>`).join(""))}
+ else if(view==1){h=`<div class="bar">وانە: <select onchange="sub=+this.value;render()">${opts(g.subs,sub)}</select>${adm?`<button onclick="addSub()">+ وانە</button><button onclick="stage().subs[sub]&&ren(stage().subs[sub],'ناوی وانە:','renSub')">گۆڕینی ناو</button><button onclick="delSub()">سڕینەوەی وانە</button>`:""}${printBtn}</div>`
+  +(g.subs.length?`<div class="hint">ستوونێکی نمرە دەتوانرێت paste بکرێت. Enter دەچێتە خوارەوە.</div><h2>${title} - ${esc(g.subs[sub].name)}</h2>`
+  +table(`<tr><th rowspan=2>ژ</th><th rowspan=2>کۆد</th><th rowspan=2>ناوی خوێندکار</th><th colspan=2>تێکڕای ساڵانە</th><th colspan=2>نمرەی کۆتایی خولی ١</th><th colspan=2>نمرەی کۆتایی خولی ٢</th></tr><tr>${"<th>ژمارە</th><th>نووسین</th>".repeat(3)}</tr>`,
+  g.st.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.c)}</td><td class="n">${esc(s.n)}</td>`+["a","r1","r2"].map((f,j)=>`<td><input class="num" inputmode="numeric" data-r="${i}" data-c="${j}" value="${mark(s,sub)[f]??""}" ${can(f)?"":"disabled"}></td><td id="w${i}_${j}"></td>`).join("")+"</tr>").join("")):"<p>هیچ وانەیەک نییە.</p>")}
+ else if(view==2){h=`<div class="bar">${printBtn}</div><h2>${title} - نمرە و ئاستی هەموو وانەکان</h2>`+table(`<tr><th rowspan=2>ژ</th><th rowspan=2>کۆد</th><th rowspan=2>ناوی خوێندکار</th><th rowspan=2>خول</th>${g.subs.map(u=>`<th colspan=2>${esc(u.name)}</th>`).join("")}</tr><tr>${"<th>نمرە</th><th>ئاست</th>".repeat(g.subs.length)}</tr>`,
+  g.st.map((s,i)=>["r1","r2"].map((f,o)=>`<tr>${o?"":`<td rowspan=2>${i+1}</td><td rowspan=2>${esc(s.c)}</td><td rowspan=2 class="n">${esc(s.n)}</td>`}<td>خ${o?"٢":"١"}</td>${g.subs.map((_,k)=>{const v=mark(s,k)[f];return`<td>${v??""}</td>`+lv(v)}).join("")}</tr>`).join("")).join(""))}
+ else{const f=view==3?"r1":"r2";h=`<div class="bar">${printBtn}</div><h2>${title} - ${tabs[view]}</h2>`+table(`<tr><th>ژ</th><th>کۆد</th><th>ناوی خوێندکار</th>${g.subs.map(u=>`<th>${esc(u.name)}</th>`).join("")}</tr>`,g.st.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.c)}</td><td class="n">${esc(s.n)}</td>${g.subs.map((_,k)=>lv(mark(s,k)[f])).join("")}</tr>`).join(""))}
+ $("#view").innerHTML=h;
+ if(view==1&&g?.subs.length){g.st.forEach((_,i)=>paint(i));
+  document.querySelectorAll("input.num").forEach(e=>{e.onchange=()=>set(+e.dataset.r,+e.dataset.c,e.value);
+   e.onkeydown=ev=>{if(ev.key=="Enter"){ev.preventDefault();e.blur();box(+e.dataset.r+1,+e.dataset.c)?.focus()}};
+   e.onpaste=ev=>{const t=ev.clipboardData.getData("text").replace(/\r?\n$/,"");if(!/[\t\n]/.test(t))return;ev.preventDefault();let bad=0;const batch=[];
+    t.split(/\r?\n/).forEach((l,y)=>l.split("\t").forEach((v,x)=>{const r=+e.dataset.r+y,c=+e.dataset.c+x;if(stage().st[r]&&c<3&&!set(r,c,v,batch))bad++}));if(batch.length)send({op:"mark",list:batch});if(bad)alert(bad+" خانە وەرنەگیران")}})}
+}
+const can=f=>role=="admin"||!!dept().perm[f];
+const box=(r,c)=>$(`input.num[data-r="${r}"][data-c="${c}"]`);
+function set(r,c,raw,batch){const f=["a","r1","r2"][c],s=stage().st[r],u=stage().subs[sub].id,m=(s.m[u]??={}),v=num(raw);
+ if(v===null||!can(f)){box(r,c).value=m[f]??"";return false}
+ if((m[f]??"")===v){box(r,c).value=v;return true}
+ m[f]=v;box(r,c).value=v;const x={s:s.id,u,f,v};batch?batch.push(x):send({op:"mark",list:[x]});paint(r);return true}
+function paint(i){const m=mark(stage().st[i],sub);["a","r1","r2"].forEach((f,j)=>{$(`#w${i}_${j}`).textContent=words(m[f]);
+ const e=box(i,j),v=m[f];e.className="num";if(!has(v))return;
+ if(j&&v<50)e.classList.add("f");
+ if((j==1&&has(m.a)&&v<m.a)||(j==2&&(!has(m.r1)||m.r1>=50)))e.classList.add("w")})}
+// ڕاگرتنی کلیکی لای ڕاست
+addEventListener("contextmenu",e=>e.preventDefault());
+addEventListener("beforeunload",e=>{if(pending){e.preventDefault();e.returnValue=""}});
+(async()=>{try{token=sessionStorage.getItem("gt")}catch(e){}
+ if(token){try{apply((await api({action:"data",token})).data);render();return}catch(e){remember(null)}}login()})();
+</script></body></html>
